@@ -55,7 +55,64 @@ export default class Board extends React.Component {
       <Swimlane name={name} clients={clients} dragulaRef={ref}/>
     );
   }
+  componentDidMount() {
+  this.drake = Dragula([
+    this.swimlanes.backlog.current,
+    this.swimlanes.inProgress.current,
+    this.swimlanes.complete.current,
+  ]);
 
+  this.drake.on('drop', (el, target, source, sibling) => {
+    // Undo Dragula's DOM move; React will re-render from state
+    this.drake.cancel(true);
+    this.moveCard(
+      el.getAttribute('data-id'),
+      this.getLaneKey(source),
+      this.getLaneKey(target),
+      sibling ? sibling.getAttribute('data-id') : null
+    );
+  });
+}
+
+componentWillUnmount() {
+  if (this.drake) this.drake.destroy();
+}
+
+getLaneKey(container) {
+  return Object.keys(this.swimlanes).find(
+    key => this.swimlanes[key].current === container
+  );
+}
+
+moveCard(id, fromLane, toLane, siblingId) {
+  if (!fromLane || !toLane) return;
+  const statusByLane = {
+    backlog: 'backlog',
+    inProgress: 'in-progress',
+    complete: 'complete',
+  };
+
+  this.setState(prev => {
+    const card = prev.clients[fromLane].find(c => c.id === id);
+    if (!card) return null;
+
+    const from = prev.clients[fromLane].filter(c => c.id !== id);
+    const base = fromLane === toLane ? from : [...prev.clients[toLane]];
+    const moved = { ...card, status: statusByLane[toLane] };
+
+    const index = siblingId ? base.findIndex(c => c.id === siblingId) : -1;
+    if (index === -1) base.push(moved);
+    else base.splice(index, 0, moved);
+
+    return {
+      clients: {
+        ...prev.clients,
+        [fromLane]: from,
+        [toLane]: base,
+      },
+    };
+  });
+}
   render() {
     return (
       <div className="Board">
