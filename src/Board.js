@@ -4,115 +4,130 @@ import 'dragula/dist/dragula.css';
 import Swimlane from './Swimlane';
 import './Board.css';
 
+const API_URL = 'http://localhost:3001/api/v1/clients';
+
+const STATUS_BY_LANE = {
+  backlog: 'backlog',
+  inProgress: 'in-progress',
+  complete: 'complete',
+};
+
+const groupClients = (list) => {
+  const lane = (status) =>
+    list
+      .filter(c => c.status === status)
+      .sort((a, b) => a.priority - b.priority);
+  return {
+    backlog: lane('backlog'),
+    inProgress: lane('in-progress'),
+    complete: lane('complete'),
+  };
+};
+
 export default class Board extends React.Component {
   constructor(props) {
     super(props);
-    const clients = this.getClients();
     this.state = {
-      clients: {
-        backlog: clients.filter(client => !client.status || client.status === 'backlog'),
-        inProgress: clients.filter(client => client.status && client.status === 'in-progress'),
-        complete: clients.filter(client => client.status && client.status === 'complete'),
-      }
-    }
+      clients: { backlog: [], inProgress: [], complete: [] },
+    };
     this.swimlanes = {
       backlog: React.createRef(),
       inProgress: React.createRef(),
       complete: React.createRef(),
+    };
+  }
+
+  componentDidMount() {
+    this.loadClients();
+
+    this.drake = Dragula([
+      this.swimlanes.backlog.current,
+      this.swimlanes.inProgress.current,
+      this.swimlanes.complete.current,
+    ]);
+
+    this.drake.on('drop', (el, target, source, sibling) => {
+      // Undo Dragula's DOM move; React re-renders from state
+      this.drake.cancel(true);
+      this.moveCard(
+        el.getAttribute('data-id'),
+        this.getLaneKey(source),
+        this.getLaneKey(target),
+        sibling ? sibling.getAttribute('data-id') : null
+      );
+    });
+  }
+
+  componentWillUnmount() {
+    if (this.drake) this.drake.destroy();
+  }
+
+  async loadClients() {
+    try {
+      const res = await fetch(API_URL);
+      const list = await res.json();
+      return this.setState({ clients: groupClients(list) });
+    } catch (err) {
+      return console.error('Failed to load clients', err);
     }
   }
-  getClients() {
-    return [
-      ['1','Stark, White and Abbott','Cloned Optimal Architecture', 'in-progress'],
-      ['2','Wiza LLC','Exclusive Bandwidth-Monitored Implementation', 'complete'],
-      ['3','Nolan LLC','Vision-Oriented 4Thgeneration Graphicaluserinterface', 'backlog'],
-      ['4','Thompson PLC','Streamlined Regional Knowledgeuser', 'in-progress'],
-      ['5','Walker-Williamson','Team-Oriented 6Thgeneration Matrix', 'in-progress'],
-      ['6','Boehm and Sons','Automated Systematic Paradigm', 'backlog'],
-      ['7','Runolfsson, Hegmann and Block','Integrated Transitional Strategy', 'backlog'],
-      ['8','Schumm-Labadie','Operative Heuristic Challenge', 'backlog'],
-      ['9','Kohler Group','Re-Contextualized Multi-Tasking Attitude', 'backlog'],
-      ['10','Romaguera Inc','Managed Foreground Toolset', 'backlog'],
-      ['11','Reilly-King','Future-Proofed Interactive Toolset', 'complete'],
-      ['12','Emard, Champlin and Runolfsdottir','Devolved Needs-Based Capability', 'backlog'],
-      ['13','Fritsch, Cronin and Wolff','Open-Source 3Rdgeneration Website', 'complete'],
-      ['14','Borer LLC','Profit-Focused Incremental Orchestration', 'backlog'],
-      ['15','Emmerich-Ankunding','User-Centric Stable Extranet', 'in-progress'],
-      ['16','Willms-Abbott','Progressive Bandwidth-Monitored Access', 'in-progress'],
-      ['17','Brekke PLC','Intuitive User-Facing Customerloyalty', 'complete'],
-      ['18','Bins, Toy and Klocko','Integrated Assymetric Software', 'backlog'],
-      ['19','Hodkiewicz-Hayes','Programmable Systematic Securedline', 'backlog'],
-      ['20','Murphy, Lang and Ferry','Organized Explicit Access', 'backlog'],
-    ].map(companyDetails => ({
-      id: companyDetails[0],
-      name: companyDetails[1],
-      description: companyDetails[2],
-      status: companyDetails[3],
-    }));
-  }
-  renderSwimlane(name, clients, ref) {
-    return (
-      <Swimlane name={name} clients={clients} dragulaRef={ref}/>
+
+  getLaneKey(container) {
+    return Object.keys(this.swimlanes).find(
+      key => this.swimlanes[key].current === container
     );
   }
-  componentDidMount() {
-  this.drake = Dragula([
-    this.swimlanes.backlog.current,
-    this.swimlanes.inProgress.current,
-    this.swimlanes.complete.current,
-  ]);
 
-  this.drake.on('drop', (el, target, source, sibling) => {
-    // Undo Dragula's DOM move; React will re-render from state
-    this.drake.cancel(true);
-    this.moveCard(
-      el.getAttribute('data-id'),
-      this.getLaneKey(source),
-      this.getLaneKey(target),
-      sibling ? sibling.getAttribute('data-id') : null
-    );
-  });
-}
+  moveCard(id, fromLane, toLane, siblingId) {
+    if (!fromLane || !toLane) return;
+    const { clients } = this.state;
+    const sameId = c => String(c.id) === String(id);
 
-componentWillUnmount() {
-  if (this.drake) this.drake.destroy();
-}
+    const card = clients[fromLane].find(sameId);
+    if (!card) return;
 
-getLaneKey(container) {
-  return Object.keys(this.swimlanes).find(
-    key => this.swimlanes[key].current === container
-  );
-}
+    const fromList = clients[fromLane].filter(c => !sameId(c));
+    const toList = fromLane === toLane ? fromList : [...clients[toLane]];
 
-moveCard(id, fromLane, toLane, siblingId) {
-  if (!fromLane || !toLane) return;
-  const statusByLane = {
-    backlog: 'backlog',
-    inProgress: 'in-progress',
-    complete: 'complete',
-  };
+    let index = siblingId
+      ? toList.findIndex(c => String(c.id) === String(siblingId))
+      : -1;
+    if (index === -1) index = toList.length;
 
-  this.setState(prev => {
-    const card = prev.clients[fromLane].find(c => c.id === id);
-    if (!card) return null;
+    const newStatus = STATUS_BY_LANE[toLane];
+    const newPriority = index + 1;
+    toList.splice(index, 0, { ...card, status: newStatus, priority: newPriority });
 
-    const from = prev.clients[fromLane].filter(c => c.id !== id);
-    const base = fromLane === toLane ? from : [...prev.clients[toLane]];
-    const moved = { ...card, status: statusByLane[toLane] };
-
-    const index = siblingId ? base.findIndex(c => c.id === siblingId) : -1;
-    if (index === -1) base.push(moved);
-    else base.splice(index, 0, moved);
-
-    return {
+    // Optimistic update so the UI responds immediately
+    this.setState({
       clients: {
-        ...prev.clients,
-        [fromLane]: from,
-        [toLane]: base,
+        ...clients,
+        [fromLane]: fromLane === toLane ? toList : fromList,
+        [toLane]: toList,
       },
-    };
-  });
-}
+    });
+
+    // Save to the backend, then sync with the server's truth
+    fetch(`${API_URL}/${card.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: newStatus, priority: newPriority }),
+    })
+      .then(res => {
+        if (!res.ok) throw new Error(`PUT failed: ${res.status}`);
+        return res.json();
+      })
+      .then(list => this.setState({ clients: groupClients(list) }))
+      .catch(err => {
+        console.error(err);
+        this.loadClients(); // roll back to server state
+      });
+  }
+
+  renderSwimlane(name, clients, ref) {
+    return <Swimlane name={name} clients={clients} dragulaRef={ref} />;
+  }
+
   render() {
     return (
       <div className="Board">
